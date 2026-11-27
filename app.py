@@ -13,7 +13,7 @@ st.set_page_config(
     layout="wide",
 )
 
-MODEL_PATH = "pipe.pkl"  # Change to your exact .pkl filename if different
+MODEL_PATH = "AdaBoost_model.pkl"  # Change to your exact .pkl filename if different
 
 FEATURE_COLUMNS = [
     "Age",
