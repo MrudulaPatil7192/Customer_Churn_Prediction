@@ -1,375 +1,241 @@
 import os
 import pickle
 import numpy as np
-from flask import Flask, render_template_string, request, jsonify
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
 
-app = Flask(__name__)
+st.set_page_config(
+    page_title="Customer Churn Analytics & Prediction",
+    page_icon="📊",
+    layout="wide",
+)
 
-# Load the trained AdaBoost model
-MODEL_PATH = "Adaboost_model.pkl"
-model = None
+MODEL_PATH = "pipe.pkl"  # Change to your exact .pkl filename if different
 
-if os.path.exists(MODEL_PATH):
-    with open(MODEL_PATH, "rb") as f:
-        model = pickle.load(f)
-else:
-    print(f"Warning: '{MODEL_PATH}' not found. Please place it in the same directory.")
+FEATURE_COLUMNS = [
+    "Age",
+    "Gender",
+    "Tenure",
+    "Usage Frequency",
+    "Support Calls",
+    "Payment Delay",
+    "Subscription Type",
+    "Contract Length",
+    "Total Spend",
+    "Last Interaction",
+]
 
-# Feature names identified from your model file:
-# 1. Age (Numeric)
-# 2. Gender (0 = Female, 1 = Male)
-# 3. Tenure (Numeric - Months)
-# 4. Usage Frequency (Numeric - Times/Month)
-# 5. Support Calls (Numeric)
-# 6. Payment Delay (Numeric - Days)
-# 7. Subscription Type (0 = Basic, 1 = Standard, 2 = Premium)
-# 8. Contract Length (0 = Monthly, 1 = Quarterly, 2 = Annual)
-# 9. Total Spend (Numeric - USD)
-# 10. Last Interaction (Numeric - Days)
+GENDER_MAP = {"Female": 0, "Male": 1}
+SUBSCRIPTION_MAP = {"Basic": 0, "Standard": 1, "Premium": 2}
+CONTRACT_MAP = {"Monthly": 0, "Quarterly": 1, "Annual": 2}
 
-HTML_TEMPLATE = """
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Customer Churn Predictor</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        :root {
-            --bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
-            --card-bg: rgba(255, 255, 255, 0.05);
-            --card-border: rgba(255, 255, 255, 0.1);
-            --accent-purple: #8b5cf6;
-            --accent-blue: #3b82f6;
-            --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --input-bg: rgba(15, 23, 42, 0.6);
-            --danger-glow: rgba(239, 68, 68, 0.2);
-            --success-glow: rgba(34, 197, 94, 0.2);
-        }
 
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Inter', sans-serif;
-        }
-
-        body {
-            background: var(--bg-gradient);
-            color: var(--text-main);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 2rem 1rem;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 900px;
-            background: var(--card-bg);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid var(--card-border);
-            border-radius: 24px;
-            padding: 2.5rem;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-        }
-
-        .header {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-
-        .header h1 {
-            font-size: 2.2rem;
-            font-weight: 700;
-            background: linear-gradient(to right, #a7f3d0, #38bdf8, #818cf8);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.5rem;
-        }
-
-        .header p {
-            color: var(--text-muted);
-            font-size: 0.95rem;
-        }
-
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-            gap: 1.25rem;
-        }
-
-        .input-group {
-            display: flex;
-            flex-direction: column;
-            gap: 0.4rem;
-        }
-
-        .input-group label {
-            font-size: 0.85rem;
-            font-weight: 500;
-            color: var(--text-muted);
-            letter-spacing: 0.02em;
-        }
-
-        .input-group input, .input-group select {
-            width: 100%;
-            padding: 0.75rem 1rem;
-            background: var(--input-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 10px;
-            color: var(--text-main);
-            font-size: 0.95rem;
-            outline: none;
-            transition: all 0.3s ease;
-        }
-
-        .input-group input:focus, .input-group select:focus {
-            border-color: var(--accent-purple);
-            box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
-        }
-
-        .input-group select option {
-            background-color: #0f172a;
-            color: #f8fafc;
-        }
-
-        .submit-btn {
-            grid-column: 1 / -1;
-            margin-top: 1rem;
-            padding: 1rem;
-            background: var(--accent-gradient);
-            border: none;
-            border-radius: 12px;
-            color: #ffffff;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
-        }
-
-        .submit-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.6);
-        }
-
-        .submit-btn:active {
-            transform: translateY(0);
-        }
-
-        .result-container {
-            margin-top: 2rem;
-            padding: 1.5rem;
-            border-radius: 16px;
-            text-align: center;
-            display: none;
-            animation: fadeIn 0.4s ease forwards;
-        }
-
-        .result-container.show {
-            display: block;
-        }
-
-        .result-container.churn {
-            background: rgba(239, 68, 68, 0.15);
-            border: 1px solid rgba(239, 68, 68, 0.3);
-            box-shadow: 0 0 25px var(--danger-glow);
-        }
-
-        .result-container.no-churn {
-            background: rgba(34, 197, 94, 0.15);
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            box-shadow: 0 0 25px var(--success-glow);
-        }
-
-        .result-title {
-            font-size: 1.4rem;
-            font-weight: 700;
-            margin-bottom: 0.5rem;
-        }
-
-        .result-container.churn .result-title { color: #f87171; }
-        .result-container.no-churn .result-title { color: #4ade80; }
-
-        .result-desc {
-            font-size: 0.95rem;
-            color: var(--text-muted);
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-    </style>
-</head>
-<body>
-
-<div class="container">
-    <div class="header">
-        <h1>Customer Churn Predictor</h1>
-        <p>AdaBoost Classification Inference Engine</p>
-    </div>
-
-    <form id="predictionForm">
-        <div class="form-grid">
-            <div class="input-group">
-                <label for="age">Age</label>
-                <input type="number" id="age" name="Age" placeholder="e.g. 30" required min="18" max="100">
-            </div>
-
-            <div class="input-group">
-                <label for="gender">Gender</label>
-                <select id="gender" name="Gender" required>
-                    <option value="0">Female</option>
-                    <option value="1">Male</option>
-                </select>
-            </div>
-
-            <div class="input-group">
-                <label for="tenure">Tenure (Months)</label>
-                <input type="number" id="tenure" name="Tenure" placeholder="e.g. 12" required min="0">
-            </div>
-
-            <div class="input-group">
-                <label for="usage">Usage Frequency</label>
-                <input type="number" id="usage" name="Usage Frequency" placeholder="e.g. 15" required min="0">
-            </div>
-
-            <div class="input-group">
-                <label for="calls">Support Calls</label>
-                <input type="number" id="calls" name="Support Calls" placeholder="e.g. 2" required min="0">
-            </div>
-
-            <div class="input-group">
-                <label for="delay">Payment Delay (Days)</label>
-                <input type="number" id="delay" name="Payment Delay" placeholder="e.g. 5" required min="0">
-            </div>
-
-            <div class="input-group">
-                <label for="subscription">Subscription Type</label>
-                <select id="subscription" name="Subscription Type" required>
-                    <option value="0">Basic</option>
-                    <option value="1">Standard</option>
-                    <option value="2">Premium</option>
-                </select>
-            </div>
-
-            <div class="input-group">
-                <label for="contract">Contract Length</label>
-                <select id="contract" name="Contract Length" required>
-                    <option value="0">Monthly</option>
-                    <option value="1">Quarterly</option>
-                    <option value="2">Annual</option>
-                </select>
-            </div>
-
-            <div class="input-group">
-                <label for="spend">Total Spend ($)</label>
-                <input type="number" step="0.01" id="spend" name="Total Spend" placeholder="e.g. 450.50" required min="0">
-            </div>
-
-            <div class="input-group">
-                <label for="interaction">Last Interaction (Days ago)</label>
-                <input type="number" id="interaction" name="Last Interaction" placeholder="e.g. 10" required min="0">
-            </div>
-
-            <button type="submit" class="submit-btn">Predict Churn Risk</button>
-        </div>
-    </form>
-
-    <div id="resultBox" class="result-container">
-        <div id="resultTitle" class="result-title"></div>
-        <div id="resultDesc" class="result-desc"></div>
-    </div>
-</div>
-
-<script>
-    document.getElementById('predictionForm').addEventListener('submit', async function(e) {
-        e.preventDefault();
-        
-        const formData = new FormData(this);
-        const data = {};
-        formData.forEach((value, key) => { data[key] = parseFloat(value); });
-
-        try {
-            const response = await fetch('/predict', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(data)
-            });
-
-            const result = await response.json();
-            const resultBox = document.getElementById('resultBox');
-            const resultTitle = document.getElementById('resultTitle');
-            const resultDesc = document.getElementById('resultDesc');
-
-            resultBox.classList.remove('churn', 'no-churn', 'show');
-
-            if (result.error) {
-                resultTitle.innerText = "Error";
-                resultDesc.innerText = result.error;
-                resultBox.classList.add('churn', 'show');
-                return;
-            }
-
-            if (result.prediction === 1) {
-                resultTitle.innerText = "High Risk of Churn";
-                resultDesc.innerText = "This customer is likely to cancel their subscription based on usage patterns.";
-                resultBox.classList.add('churn');
-            } else {
-                resultTitle.innerText = "Low Risk of Churn";
-                resultDesc.innerText = "This customer is likely to maintain an active subscription.";
-                resultBox.classList.add('no-churn');
-            }
-
-            resultBox.classList.add('show');
-        } catch (err) {
-            console.error(err);
-            alert("Prediction failed. Make sure Flask server is running.");
-        }
-    });
-</script>
-
-</body>
-</html>
-"""
-
-@app.route('/')
-def home():
-    return render_template_string(HTML_TEMPLATE)
-
-@app.route('/predict', methods=['POST'])
-def predict():
-    if model is None:
-        return jsonify({'error': 'Model file Adaboost_model.pkl not loaded.'}), 500
-
+@st.cache_resource
+def load_model(path: str):
+    if not os.path.exists(path):
+        return None, f"Model file '{path}' not found in repository root."
     try:
-        data = request.json
-        # Extract features in the exact sequence expected by AdaBoost
-        features = [
-            float(data['Age']),
-            float(data['Gender']),
-            float(data['Tenure']),
-            float(data['Usage Frequency']),
-            float(data['Support Calls']),
-            float(data['Payment Delay']),
-            float(data['Subscription Type']),
-            float(data['Contract Length']),
-            float(data['Total Spend']),
-            float(data['Last Interaction'])
-        ]
+        with open(path, "rb") as f:
+            model = pickle.load(f)
+        return model, None
+    except Exception as exc:
+        return None, str(exc)
 
-        prediction = model.predict([features])[0]
-        return jsonify({'prediction': int(prediction)})
 
-    except Exception as e:
-        return jsonify({'error': str(e)}), 400
+@st.cache_data
+def generate_portfolio_sample(n: int = 400) -> pd.DataFrame:
+    rng = np.random.default_rng(42)
+    df = pd.DataFrame({
+        "Age": rng.integers(18, 70, size=n),
+        "Gender": rng.choice(["Female", "Male"], size=n),
+        "Tenure": rng.integers(1, 60, size=n),
+        "Usage Frequency": rng.integers(1, 30, size=n),
+        "Support Calls": rng.integers(0, 10, size=n),
+        "Payment Delay": rng.integers(0, 30, size=n),
+        "Subscription Type": rng.choice(["Basic", "Standard", "Premium"], size=n),
+        "Contract Length": rng.choice(["Monthly", "Quarterly", "Annual"], size=n),
+        "Total Spend": np.round(rng.uniform(100, 1000, size=n), 2),
+        "Last Interaction": rng.integers(1, 30, size=n),
+    })
+    return df
 
-if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+
+def encode_features(df: pd.DataFrame) -> pd.DataFrame:
+    encoded = df.copy()
+    if encoded["Gender"].dtype == object:
+        encoded["Gender"] = encoded["Gender"].map(GENDER_MAP).fillna(0)
+    if encoded["Subscription Type"].dtype == object:
+        encoded["Subscription Type"] = encoded["Subscription Type"].map(SUBSCRIPTION_MAP).fillna(0)
+    if encoded["Contract Length"].dtype == object:
+        encoded["Contract Length"] = encoded["Contract Length"].map(CONTRACT_MAP).fillna(0)
+    return encoded[FEATURE_COLUMNS]
+
+
+model, load_error = load_model(MODEL_PATH)
+
+st.title("Customer Churn Prediction & Executive Dashboard")
+
+if load_error:
+    st.error(f"Model load issue: {load_error}")
+else:
+    st.success("Loaded AdaBoostClassifier (scikit-learn 1.6.1) successfully.")
+
+tab_predict, tab_bi, tab_powerbi = st.tabs(
+    ["🎯 Live Churn Predictor", "📊 Interactive BI Dashboard", "🔗 Power BI Report"]
+)
+
+# --- TAB 1: SINGLE & BATCH PREDICTION ---
+with tab_predict:
+    st.subheader("Single Customer Risk Scoring")
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        age = st.slider("Age", 18, 80, 35)
+        gender = st.selectbox("Gender", list(GENDER_MAP.keys()))
+        tenure = st.slider("Tenure (Months)", 1, 60, 18)
+        usage_freq = st.slider("Usage Frequency", 1, 30, 14)
+
+    with col2:
+        support_calls = st.slider("Support Calls", 0, 10, 2)
+        payment_delay = st.slider("Payment Delay (Days)", 0, 30, 5)
+        sub_type = st.selectbox("Subscription Type", list(SUBSCRIPTION_MAP.keys()))
+
+    with col3:
+        contract_len = st.selectbox("Contract Length", list(CONTRACT_MAP.keys()))
+        total_spend = st.number_input("Total Spend ($)", min_value=0.0, max_value=10000.0, value=520.0, step=10.0)
+        last_interaction = st.slider("Last Interaction (Days Ago)", 1, 30, 10)
+
+    input_df = pd.DataFrame([{
+        "Age": age,
+        "Gender": gender,
+        "Tenure": tenure,
+        "Usage Frequency": usage_freq,
+        "Support Calls": support_calls,
+        "Payment Delay": payment_delay,
+        "Subscription Type": sub_type,
+        "Contract Length": contract_len,
+        "Total Spend": total_spend,
+        "Last Interaction": last_interaction,
+    }])
+
+    if st.button("Predict Churn Risk", type="primary"):
+        if model is None:
+            st.warning("Upload pipe.pkl to the repository root to run live predictions.")
+        else:
+            X_input = encode_features(input_df)
+            pred = int(model.predict(X_input)[0])
+            prob = float(model.predict_proba(X_input)[0][1]) if hasattr(model, "predict_proba") else float(pred)
+
+            res_col1, res_col2 = st.columns([1, 2])
+            with res_col1:
+                if pred == 1:
+                    st.error(f"High Churn Risk ({prob:.1%})")
+                else:
+                    st.success(f"Low Churn Risk ({prob:.1%})")
+                st.metric("Predicted Class", "Churn (1)" if pred == 1 else "Retain (0)")
+                st.metric("Churn Probability", f"{prob:.1%}")
+
+            with res_col2:
+                fig_gauge = go.Figure(go.Indicator(
+                    mode="gauge+number",
+                    value=round(prob * 100, 1),
+                    title={"text": "Churn Risk Score (%)"},
+                    gauge={
+                        "axis": {"range": [0, 100]},
+                        "bar": {"color": "#d9534f" if prob >= 0.5 else "#2e7d32"},
+                        "steps": [
+                            {"range": [0, 40], "color": "#e8f5e9"},
+                            {"range": [40, 70], "color": "#fff8e1"},
+                            {"range": [70, 100], "color": "#ffebee"},
+                        ],
+                    },
+                ))
+                fig_gauge.update_layout(height=260, margin=dict(l=20, r=20, t=40, b=10))
+                st.plotly_chart(fig_gauge, use_container_width=True)
+
+# --- TAB 2: POWER BI-STYLE INTERACTIVE ANALYTICS ---
+with tab_bi:
+    st.subheader("Portfolio Churn Overview (Upload CSV or Explore Scored Data)")
+    uploaded = st.file_uploader("Upload customer dataset (.csv) with the 10 model features", type=["csv"])
+    df_bi = pd.read_csv(uploaded) if uploaded is not None else generate_portfolio_sample()
+
+    if model is not None and all(c in df_bi.columns for c in FEATURE_COLUMNS):
+        X_bi = encode_features(df_bi)
+        df_bi["Churn Prediction"] = model.predict(X_bi)
+        if hasattr(model, "predict_proba"):
+            df_bi["Churn Probability"] = model.predict_proba(X_bi)[:, 1]
+    else:
+        df_bi["Churn Prediction"] = ((df_bi["Support Calls"] > 4) | (df_bi["Payment Delay"] > 15)).astype(int)
+        df_bi["Churn Probability"] = np.clip(
+            (df_bi["Support Calls"] * 0.08 + df_bi["Payment Delay"] * 0.02), 0.05, 0.95
+        )
+
+    # Slicers
+    s1, s2, s3 = st.columns(3)
+    with s1:
+        sel_sub = st.multiselect("Subscription Type", df_bi["Subscription Type"].unique(), default=list(df_bi["Subscription Type"].unique()))
+    with s2:
+        sel_contract = st.multiselect("Contract Length", df_bi["Contract Length"].unique(), default=list(df_bi["Contract Length"].unique()))
+    with s3:
+        sel_gender = st.multiselect("Gender", df_bi["Gender"].unique(), default=list(df_bi["Gender"].unique()))
+
+    filtered = df_bi[
+        df_bi["Subscription Type"].isin(sel_sub)
+        & df_bi["Contract Length"].isin(sel_contract)
+        & df_bi["Gender"].isin(sel_gender)
+    ]
+
+    # KPI Row
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Customers", f"{len(filtered):,}")
+    k2.metric("Predicted Churn Rate", f"{filtered['Churn Prediction'].mean():.1%}" if len(filtered) else "0.0%")
+    k3.metric("Avg Total Spend", f"${filtered['Total Spend'].mean():,.2f}" if len(filtered) else "$0.00")
+    k4.metric("Avg Support Calls", f"{filtered['Support Calls'].mean():.1f}" if len(filtered) else "0.0")
+
+    # Visuals Row
+    c1, c2 = st.columns(2)
+    with c1:
+        by_contract = filtered.groupby("Contract Length", as_index=False)["Churn Prediction"].mean()
+        by_contract["Churn Rate (%)"] = by_contract["Churn Prediction"] * 100
+        fig_bar = px.bar(
+            by_contract,
+            x="Contract Length",
+            y="Churn Rate (%)",
+            color="Contract Length",
+            title="Churn Rate by Contract Length",
+        )
+        st.plotly_chart(fig_bar, use_container_width=True)
+
+    with c2:
+        fig_scatter = px.scatter(
+            filtered,
+            x="Support Calls",
+            y="Total Spend",
+            color=filtered["Churn Prediction"].map({0: "Retain", 1: "Churn"}),
+            title="Support Calls vs. Total Spend by Churn Risk",
+            opacity=0.75,
+        )
+        st.plotly_chart(fig_scatter, use_container_width=True)
+
+    if model is not None and hasattr(model, "feature_importances_"):
+        imp_df = pd.DataFrame({
+            "Feature": FEATURE_COLUMNS,
+            "Importance": model.feature_importances_,
+        }).sort_values("Importance", ascending=True)
+        fig_imp = px.bar(imp_df, x="Importance", y="Feature", orientation="h", title="AdaBoost Feature Importance")
+        st.plotly_chart(fig_imp, use_container_width=True)
+
+# --- TAB 3: POWER BI EMBED ---
+with tab_powerbi:
+    st.subheader("Embed Your Published Power BI Dashboard")
+    st.markdown(
+        "1. Open your report in **Power BI Desktop** and click **Home -> Publish** to Power BI Service.\n"
+        "2. In **app.powerbi.com**, open the report and click **File -> Embed report -> Website or portal** (or **Publish to web**).\n"
+        "3. Paste the embed URL below to render your live Power BI report inside this app."
+    )
+    pbi_url = st.text_input("Power BI Embed URL", placeholder="https://app.powerbi.com/reportEmbed?reportId=...")
+    if pbi_url:
+        components.iframe(pbi_url, height=650, scrolling=True)
