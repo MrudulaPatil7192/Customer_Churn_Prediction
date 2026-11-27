@@ -13,7 +13,7 @@ st.set_page_config(
     layout="wide",
 )
 
-CANDIDATE_MODEL_PATHS = ["pipe.pkl", "AdaBoost_model.pkl", "model.pkl"]
+CANDIDATE_MODEL_PATHS = ["AdaBoost_model.pkl", "model.pkl"]
 
 FEATURE_COLUMNS = [
     "Age",
